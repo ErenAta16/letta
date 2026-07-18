@@ -186,11 +186,17 @@ async def self_summarize_sliding_window(
     else:
         maximum_message_index = total_message_count - 1
 
-    eviction_percentage = compaction_settings.sliding_window_percentage
+    # Starts at N% (eg 70%), and increments up until 100%
+    # (0.10 is an arbitrary minimum value to avoid starting at/below 0 from a
+    # badly configured summarizer percentage, e.g. sliding_window_percentage=1.0)
+    eviction_percentage = max(1 - compaction_settings.sliding_window_percentage, 0.10)
     assert compaction_settings.sliding_window_percentage <= 1.0, "Sliding window percentage must be less than or equal to 1.0"
     assistant_message_index = None
 
-    goal_tokens = (1 - compaction_settings.sliding_window_percentage) * agent_llm_config.context_window
+    # sliding_window_percentage is "the percentage of the context window to KEEP
+    # post-summarization" (see CompactionSettings docstring), so the token goal is
+    # that fraction of the window -- not its complement.
+    goal_tokens = compaction_settings.sliding_window_percentage * agent_llm_config.context_window
     approx_token_count = agent_llm_config.context_window
 
     # allow approvals to be cutoffs (for headless agents) but ensure proper grouping with tool calls
