@@ -1792,6 +1792,31 @@ async def test_update_default_requires_approval(server: SyncServer, bash_tool, d
     assert updated_tool.default_requires_approval == True
 
 
+@pytest.mark.asyncio
+async def test_update_tool_preserves_enable_parallel_execution_when_omitted(server: SyncServer, bash_tool, default_user):
+    """Regression test for a bug where ToolUpdate.enable_parallel_execution defaulted to False
+    instead of None. Since update_tool_by_id_async builds its update payload with
+    model_dump(exclude_none=True), a default of False was indistinguishable from an explicit
+    False and got written on every PATCH, silently disabling parallel execution on tools that
+    had previously opted in even when the caller never touched that field."""
+    # Opt the tool into parallel execution first.
+    tool_update = ToolUpdate(enable_parallel_execution=True)
+    await server.tool_manager.update_tool_by_id_async(bash_tool.id, tool_update, actor=default_user)
+
+    updated_tool = await server.tool_manager.get_tool_by_id_async(bash_tool.id, actor=default_user)
+    assert updated_tool.enable_parallel_execution is True
+
+    # Now perform an unrelated update that never mentions enable_parallel_execution,
+    # e.g. only changing the description (mirrors a PATCH /tools/{id} that omits the field).
+    tool_update = ToolUpdate(description="an unrelated description update")
+    await server.tool_manager.update_tool_by_id_async(bash_tool.id, tool_update, actor=default_user)
+
+    updated_tool = await server.tool_manager.get_tool_by_id_async(bash_tool.id, actor=default_user)
+    assert updated_tool.description == "an unrelated description update"
+    # The previously-enabled flag must survive an update that never referenced it.
+    assert updated_tool.enable_parallel_execution is True
+
+
 # ======================================================================================================================
 # ToolManager Schema tests
 # ======================================================================================================================
